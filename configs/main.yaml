@@ -1,0 +1,197 @@
+# conf/config.yaml
+
+# Distributed training settings
+ddp:
+  distributed: false
+  launcher: none # none, pytorch
+  gpu_ids: 0
+  local_rank: 0
+  nproc_per_node: 0 # 0 means all available GPUs
+  master_port: 9989 # Port for distributed training, change if needed
+
+# Data settings
+dataset: 
+  cell_type: 'both'
+  cutoff: 0.5
+  data_dir: "/home/xw453/data/hpc-work/thesis/data/cpg0000-jump-pilot_source4/images" # Path to the dataset directory
+  image_size: [512, 512]
+  bf_channels: 1
+
+# DataLoader settings
+data_loader:
+  train:
+    batch_size: 2 # If using DDP, this will be per GPU
+    shuffle: true
+  val:
+    batch_size: 1
+    shuffle: false
+  test:
+    batch_size: 1
+    shuffle: false
+  num_workers: 4
+  pin_memory: true
+  debug_data_loader: false 
+
+# Model settings
+autoencoder:
+
+model:
+  type: "CellResDM" # ,  UNet_baseline DeepHCS CellResDiT Pix2Pix
+  cellSAM_feature_conditioning: false # Only used for CellResDM, didn't implement for CellResDiT
+  cellSAM_feature_alignment_loss_weight: 0.0 # If > 0, we use the CellSAM feature alignment loss
+  cellSAM_adapter:
+    hidden_size: 256 # Hidden size of the CellSAM features
+    out_channels: 32 # Output channels after the CellSAM adapter
+    scale: 8 # upscale factor for the CellSAM features
+  unet_params:
+    sample_size: 512
+    in_channels: 5
+    out_channels: 5
+
+    time_embedding_type: "positional"
+    time_embedding_dim: 640
+    freq_shift: 0
+    flip_sin_to_cos: true
+
+    cond_bf_images: true
+    conditioning_type: "concat" # "concat", "crossattn"
+    block_out_channels: [160, 320, 640, 1280]
+    layers_per_block: 2
+    dropout: 0
+    norm_num_groups: 32
+    use_scale_shift_norm: True
+
+    add_attention: True
+    attention_head_dim: 32
+    swin_depth: 2
+    swin_embed_dim: 192
+    window_size: 8
+    mlp_ratio: 4
+
+    cellSAM_feature_conditioning: ${model.cellSAM_feature_conditioning}
+    cellSAM_feature_dim: 0 # This will be set dynamically based on the cellSAM_adapter configuration
+  unet_baseline:
+    sample_size: 512
+    in_channels: 5
+    out_channels: 5
+    block_out_channels: [160, 320, 640, 1280]
+    layers_per_block: 2
+    downsample_padding: 1
+    dropout: 0.0
+    norm_num_groups: 32
+    norm_eps: 1e-5
+    cond_bf_images: false
+  deephcs:
+    in_channels: 5
+    out_channels: 5
+  dit_cellres:
+    latent_channels: 5
+    bf_channels: 5
+    input_size: 512 # 512 / patch_size
+    patch_size: 8
+    depth: 24
+    hidden_size: 1024
+    num_heads: 16
+    learn_sigma: False
+    repa_cellsam: False
+    repa_alignment_layer: 8 # The layer to apply the CellSAM feature alignment, 0 means no alignment
+    projector_dim: 2048
+    cell_feature_dim: 256
+  pix2pix:
+    in_channels: 5
+    out_channels: 5
+    ngf: 64
+    netG: "unet_256" # "unet_256", "unet_128", "resnet_9blocks", "resnet_6blocks"
+    netD: "basic" # "n_layers", "basic", "pixel"
+    norm: "instance" # "batch", "instance", "none"
+    no_dropout: false
+    n_layers_D: 3 # Only used if netD is "n_layers"
+    ndf: 64 # Number of filters in the first layer of the discriminator
+    init_type: "normal" # "normal", "xavier", "kaiming", "orthogonal"
+    init_gain: 0.02 # Gain for weight initialization
+    lambda_L1: 100.0 # Weight for L1 loss in Pix2PixGAN
+    gan_mode: "lsgan" # "lsgan", "vanilla", "wgangp", "hinge"
+    lambda_perc: 10.0 # Weight for perceptual loss in Pix2PixGAN, > 0 to enable
+
+  sampler:
+    type: "ddpm"
+
+  ema:
+    enable: true        
+    decay: 0.9999
+    device: "cuda"      
+
+
+# Diffusion settings
+diffusion:
+  scheduler_params:
+    num_timesteps: 15
+    p: 0.3
+    kappa: 2.0
+    eta_T: 0.999
+
+# Optimizer settings
+optimizer:
+  type: "AdamW"
+  lr: 5e-5 # 1e-3 5e-5 
+  weight_decay: 0.0001
+
+# Training settings
+training: 
+  seed: 326
+  num_steps: 60001 # 400001
+  device: "cuda"
+  gradient_clip_val: 0.0 
+  log_interval: 100
+  val_interval: 5000
+  checkpoint_dir: "./checkpoints_hydra/${now:%Y-%m-%d}/${now:%H-%M-%S}/" 
+  use_amp: True
+  vis_training_interval: 500
+  vis_training_dir: "outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}/vis_training"
+  mse_weight: 1.0
+  lpips_weight: 1.0
+  use_time_mse_weight: False # If True, we add a time-dependent weight to the MSE loss described in the paper
+  dit_cellres:
+    cellSAM_repa_loss_weight: 0.0 # If > 0, we use the CellSAM feature alignment loss
+    repa_loss_mode: "dot" # "dot", or "cos"
+  check_model_gradients: false # If True, we check the model gradients for NaN or Inf values
+
+# Checkpointing
+checkpointing:
+  resume: null
+  resume_optimizer: false 
+  ckpt_save_interval: 5000
+  save_top_k: 5
+  ckpt_save_final: true
+  latest_checkpoint_update_interval: 1000 # We update the latest checkpoint every on a regular interval, often smaller than ckpt_save_interval
+
+# Evaluation settings
+eval:
+  stage: "val" # "val" or "test", doing test will use the full test set
+  save_all_results: true # save all the model predictions and denoising results 
+  ckpt_tag: "2025-06-11/21-09-46/latest_checkpoint"
+  ckpt_path: "checkpoints_hydra/${eval.ckpt_tag}.pth"
+  use_ema: True
+  batch_size: 8
+  num_steps: 15 # Sampling steps
+  strength: 1.0 # img2img strength
+  save_vis_dir: "outputs/evaluation/${eval.ckpt_tag}/eval_vis"
+  num_vis: 2 # save this many samples for visualization comparison
+  output_dir: "outputs/evaluation/${eval.ckpt_tag}/eval_results" # Directory to save evaluation results
+  txt_path: "outputs/evaluation/${eval.ckpt_tag}/eval_results.txt" # Directory to save evaluation txt results
+  pure_vis_dir_cellprofiler: "outputs/evaluation/${eval.ckpt_tag}/pure_vis" # For saving CellProfiler visualizations
+  pure_vis_num_cellprofiler: 500
+  max_num_samples: 
+  start_batch: 0 # Given batch number to start evaluation, useful for resuming evaluation
+
+
+
+
+# wandb
+wandb:
+  project: CellResDM
+  entity: wangxiaoye951-university-of-cambridge
+  name: "CellResDM-512x512-${now:%Y%m%d_%H-%M-%S}"
+  mode: online #            disabled
+
+output_dir: "outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}"
